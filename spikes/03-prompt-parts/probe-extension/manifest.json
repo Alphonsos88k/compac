@@ -1,0 +1,8 @@
+{
+    "display_name": "compac parts probe (throwaway)",
+    "loading_order": 999,
+    "js": "index.js",
+    "author": "compac",
+    "version": "0.0.1",
+    "generate_interceptor": "compacPartsInterceptor"
+}

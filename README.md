@@ -2,4 +2,27 @@
 
 # compac
 
-Created in [T3 Code](https://t3.codes).
+A SillyTavern extension for long stories. The goal: shorten older parts of a chat for the AI without ever changing the chat itself, and always send the facts you choose.
+
+**Status: early.** It shows what the AI can read of your open chat: preset, character card, lorebook, Data Bank and chat history, with token counts. You can try out anchors (lines that should always be sent), but they are not saved or sent yet, and nothing is shortened yet.
+
+## Install a copy
+
+| | Windows | Linux, macOS |
+|---|---|---|
+| First time | `.\scripts\dispatch.ps1 -Path "D:\SillyTavern"` | `bash scripts/dispatch.sh --path ~/SillyTavern` |
+| After a change | `.\scripts\dispatch.ps1` | `bash scripts/dispatch.sh` |
+| Without test stories | `-Release` | `--release` |
+| Remove | `-Remove` | `--remove` |
+
+The scripts copy a **debug** version by default. It adds a bar with invented test stories. The normal version only shows the chat and character you have open.
+
+Reload SillyTavern, then open compac from the wand menu or the Extensions panel.
+
+## Test
+
+```
+node tests/extension.mjs <test copy of SillyTavern> <empty work folder> <folder with playwright-core>
+```
+
+Use a separate copy of SillyTavern, not the one you write in. The work folder is wiped on every run.
