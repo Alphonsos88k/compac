@@ -56,10 +56,15 @@ fi
 if $remove; then echo "Removed from $target"; exit 0; fi
 
 mkdir "$target"
-items=(manifest.json index.js src)
-$release || items+=(debug)
-for item in "${items[@]}"; do cp -R "$source_dir/$item" "$target/"; done
-$release || echo 'export const DEBUG = true;' > "$target/src/build.js"
+for item in manifest.json index.js src; do cp -R "$source_dir/$item" "$target/"; done
+if ! $release; then
+    # Runtime examples only. Keep debug/dev and other tooling out of SillyTavern.
+    mkdir "$target/debug"
+    for file in "$source_dir"/debug/*.js; do
+        if [[ -f "$file" ]]; then cp "$file" "$target/debug/"; fi
+    done
+    echo 'export const DEBUG = true;' > "$target/src/build.js"
+fi
 
 if $release; then kind=normal; else kind=debug; fi
 echo "Copied compac ($kind) to $target"

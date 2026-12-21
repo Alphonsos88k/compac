@@ -39,10 +39,17 @@ if (Test-Path -LiteralPath $target) {
 if ($Remove) { Write-Host "Removed from $target"; exit 0 }
 
 New-Item -ItemType Directory -Path $target | Out-Null
-$items = @('manifest.json', 'index.js', 'src')
-if (-not $Release) { $items += 'debug' }
-foreach ($item in $items) { Copy-Item -LiteralPath (Join-Path $source $item) -Destination $target -Recurse }
-if (-not $Release) { [IO.File]::WriteAllText((Join-Path $target 'src\build.js'), "export const DEBUG = true;`n") }
+foreach ($item in 'manifest.json', 'index.js', 'src') {
+    Copy-Item -LiteralPath (Join-Path $source $item) -Destination $target -Recurse
+}
+if (-not $Release) {
+    # Runtime examples only. Keep debug/dev and other tooling out of SillyTavern.
+    $debugDir = Join-Path $target 'debug'
+    New-Item -ItemType Directory -Path $debugDir | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $source 'debug') -File -Filter '*.js' |
+        Copy-Item -Destination $debugDir
+    [IO.File]::WriteAllText((Join-Path $target 'src\build.js'), "export const DEBUG = true;`n")
+}
 
 $kind = if ($Release) { 'normal' } else { 'debug' }
 Write-Host "Copied compac ($kind) to $target" -ForegroundColor Green

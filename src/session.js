@@ -1,4 +1,5 @@
 import { sizeOf } from './budget.js';
+import { readMemory, recall, visibleMessages } from './memory.js';
 
 const RECENT = 24, BLOCK = 20, LINES_SHOWN = 1500, SAMPLE = 20000;
 
@@ -74,7 +75,7 @@ async function readDataBank(ctx, character) {
     return items;
 }
 
-function readChat(ctx, messages) {
+function readChat(ctx, messages, offset = 0) {
     const text = (from, to) => messages.slice(from, to).map((m) => `${m.name}: ${m.mes}`).join('\n');
     const block = (from, to, name) => toItem(ctx, 'chat', name, text(from, to), { auto: 'recent', wordForWord: true });
     const items = [];
@@ -86,32 +87,47 @@ function readChat(ctx, messages) {
     // Small steps near the end, where the cut falls; one estimated row for everything before that.
     for (let n = 0; to > 0 && n < 30; n++) {
         const from = Math.max(0, to - BLOCK);
-        items.push(block(from, to, `Messages ${from + 1} to ${to}`));
+        items.push(block(from, to, `Messages ${offset + from + 1} to ${offset + to}`));
         to = from;
     }
-    if (to > 0) items.push(block(0, to, `Messages 1 to ${to}`));
+    if (to > 0) items.push(block(0, to, `Messages ${offset + 1} to ${offset + to}`));
     return items;
 }
 
 /** Everything the AI could get for the open chat. Only reads; returns null when no character chat is open. */
-export async function readSession(ctx) {
+export async function readSession(ctx, hash) {
     const character = ctx.characters[ctx.characterId];
     const chatId = ctx.getCurrentChatId();
     if (!character || !chatId || ctx.groupId) return null;
     const isChatApi = ctx.mainApi === 'openai';
     const window = isChatApi ? ctx.chatCompletionSettings.openai_max_context : ctx.maxContext;
     const reply = isChatApi ? ctx.chatCompletionSettings.openai_max_tokens : Number(document.getElementById('amount_gen')?.value) || 0;
-    const messages = ctx.chat.filter((m) => !m.is_system);
+    const original = visibleMessages(ctx);
+    const memory = readMemory(ctx, original, hash);
+    const { selected, overflow } = recall(memory, original.slice(-6), window - reply);
+    const recalled = new Set(selected);
+    const offset = recalled.size ? memory.end : 0;
+    const messages = original.slice(offset);
+    const summaries = memory.saved.map((scene, i) => ({
+        part: 'memory', name: `Messages ${scene.start + 1} to ${scene.end}`,
+        lines: scene.text.split('\n'), locked: true,
+        total: recalled.has(scene) ? scene.tokens : 0,
+        lockedAs: i >= memory.validCount ? 'out of date' : !recalled.has(scene) ? 'archived' : scene.pinned ? 'pinned' : 'in this preview',
+    }));
+    const memoryStatus = !memory.key ? 'Compaction needs Chat Completion.' :
+        overflow ? 'Pinned scenes and the latest summary exceed the memory budget. Using original chat.' :
+        memory.validCount < memory.saved.length ? 'A source changed. Open Compact chat to review paused summaries.' :
+        offset ? `Using ${selected.length} of ${summaries.length} summaries for the first ${offset} messages.` : '';
     const card = Object.entries(cardFields(ctx, character)).filter(([, text]) => text?.trim()).map(([name, text]) => toItem(ctx, 'card', name, text));
     const items = await Promise.all([
         ...readPreset(ctx), ...card,
         ...await readLorebook(ctx, character, messages, window - reply),
         ...await readDataBank(ctx, character),
-        ...readChat(ctx, messages),
+        ...summaries, ...readChat(ctx, messages, offset),
     ]);
     return {
         items: items.filter((i) => sizeOf(i) > 0 || i.lockedAs || i.idle === 'missing'),
-        window, reply, preview: true,
+        window, reply, preview: true, canCompact: !!memory.key, memoryStatus,
         title: `${character.name}: ${chatId}`,
         names: [character.name, ctx.name1],
     };

@@ -1,4 +1,4 @@
-// Usage: node run.mjs <SillyTavern folder> <work folder> <playwright-core folder> [st port] [ai port]
+// Usage: node debug/dev/spikes/03-prompt-parts/run.mjs <SillyTavern folder> <work folder> <playwright-core folder> [st port] [ai port]
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
