@@ -1,0 +1,24 @@
+# Private notes and AI context
+notes/
+CLAUDE.md
+.claude/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pat
+
+# Generated
+node_modules/
+dist/
+*.log
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Your own SillyTavern location, written by scripts/dispatch
+.st-path
