@@ -1,12 +1,13 @@
 // Dispatches compac into a test copy of SillyTavern and clicks through it. Never point this at the SillyTavern you use.
-// Usage: node extension.mjs <test SillyTavern folder> <empty work folder> <playwright-core folder> [port]
+// Usage: node debug/dev/tests/extension.mjs <test SillyTavern folder> <empty work folder> <playwright-core folder> [port] [aiPort]
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startFakeAi } from '../spikes/01-hold-prompt/fake-ai-server.mjs';
 
-const [stDir, workDir, pwDir, port = '8163'] = process.argv.slice(2);
+const [stDir, workDir, pwDir, port = '8163', aiPort = Number(port) + 100] = process.argv.slice(2);
 const { chromium } = createRequire(path.join(pwDir, 'x.js'))('playwright-core');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -15,13 +16,25 @@ const check = (name, ok, detail = '') => { failed += ok ? 0 : 1; console.log(`${
 // The test uses its own copy of the project, so it cannot change your saved SillyTavern location.
 const project = path.join(workDir, 'project'), dataRoot = path.join(workDir, 'data');
 fs.rmSync(workDir, { recursive: true, force: true });
-for (const item of ['manifest.json', 'index.js', 'src', 'debug', 'scripts']) fs.cpSync(fileURLToPath(new URL(`../${item}`, import.meta.url)), path.join(project, item), { recursive: true });
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+// Keep the runtime practice stories, but never copy the development tools or their work folders.
+for (const item of ['manifest.json', 'index.js', 'src', 'debug', 'scripts']) {
+    fs.cpSync(path.join(root, item), path.join(project, item), {
+        recursive: true,
+        filter: source => source !== path.join(root, 'debug', 'dev'),
+    });
+}
+// A stand-in catches dispatch scripts that would ship the whole debug folder.
+fs.mkdirSync(path.join(project, 'debug', 'dev'));
+fs.writeFileSync(path.join(project, 'debug', 'dev', 'test-only.js'), '// Development only');
 const target = path.join(stDir, 'public/scripts/extensions/third-party/compac');
 const dispatch = (...flags) => (process.platform === 'win32'
     ? execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(project, 'scripts/dispatch.ps1'), ...flags], { encoding: 'utf8' })
     : execFileSync('bash', [path.join(project, 'scripts/dispatch.sh'), ...flags.map((f) => ({ '-Path': '--path', '-Release': '--release', '-Remove': '--remove' })[f] ?? f)], { encoding: 'utf8' }));
 
 console.log(dispatch('-Path', stDir).trim());
+check('debug dispatch excludes developer tools', !fs.existsSync(path.join(target, 'debug', 'dev')));
+const ai = await startFakeAi(Number(aiPort));
 const st = spawn(process.execPath, ['server.js', '--dataRoot', dataRoot, '--configPath', path.join(workDir, 'config.yaml'), '--port', port, '--browserLaunchEnabled', 'false', '--listen', 'false'], { cwd: stDir, stdio: 'ignore' });
 const url = `http://127.0.0.1:${port}/`;
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -43,6 +56,32 @@ const start = async () => {
     for (let i = 0; i < 3 && await page.locator('dialog[open] .popup-button-ok').count(); i++) { await page.locator('dialog[open] .popup-button-ok').first().click(); await sleep(800); }
 };
 const row = (name) => page.locator('#compac .row', { has: page.locator('.title', { hasText: new RegExp(`^${name}$`) }) });
+const compact = (id) => page.locator(`#compac #compact-${id}`);
+const chatText = () => page.evaluate(() => SillyTavern.getContext().chat.map((m) => m.mes));
+const lastPrompt = () => JSON.stringify(ai.requests.at(-1)?.messages ?? []);
+async function connectFakeAi() {
+    await page.evaluate((aiUrl) => {
+        $('#main_api').val('openai').trigger('change');
+        $('#chat_completion_source').val('custom').trigger('change');
+        $('#custom_api_url_text').val(aiUrl).trigger('input');
+        $('#custom_model_id').val('fake-model').trigger('input');
+        $('#api_button_openai').trigger('click');
+    }, `http://127.0.0.1:${aiPort}/v1`);
+    await page.waitForFunction(() => SillyTavern.getContext().onlineStatus !== 'no_connection', null, { timeout: 20000 });
+    // Make the full chat fit. Otherwise SillyTavern could trim the originals on its own.
+    await page.evaluate(() => {
+        Object.assign(SillyTavern.getContext().chatCompletionSettings, {
+            openai_max_context: 32000, openai_max_tokens: 500, stream_openai: false,
+        });
+    });
+}
+async function send(message) {
+    const n = ai.requests.length + 1;
+    await page.fill('#send_textarea', message);
+    await page.click('#send_but');
+    await page.waitForFunction((i) => !document.body.dataset.generating && SillyTavern.getContext().chat.at(-1)?.mes === `Fake reply ${i}.`, n, { timeout: 30000 });
+    return lastPrompt();
+}
 
 try {
     for (let i = 0; ; i++) {
@@ -107,7 +146,8 @@ try {
     await page.waitForFunction(() => !document.querySelector('#compac').shadowRoot.getElementById('review').hidden && document.querySelector('#compac').shadowRoot.querySelector('dialog').open, null, { timeout: 60000 });
     check('the Extensions panel button opens it', (await text('#title')).startsWith(name));
     await page.keyboard.press('Escape');
-    check('debug copy has test situations', await page.locator('#compac #debug-case option').count() === 5);
+    const situations = await page.locator('#compac #debug-case option').evaluateAll(options => options.map(option => option.value));
+    check('debug copy has all eight situations', situations.length === 8 && situations.includes('orbit') && situations.includes('custom'));
     await openCompac();
     await page.locator('#compac #debug-case').selectOption('over');
     check('test story opens', (await text('#title')) === 'Your message is on hold' && await row('Tomas').count() === 1, await text('#status'));
@@ -122,9 +162,47 @@ try {
     await page.locator('#compac #choose').click(); await page.locator('#compac [data-all=basics]').first().click(); await page.locator('#compac #cancel').click();
     check('start screen unlocks step 3 after choosing anchors', await page.locator('#compac [name=ask]').count() === 3);
     await shot('debug-start');
+    const demoChat = await chatText();
+    let demoCalls = 0;
+    const recordGeneration = (req) => { if (req.url().endsWith('/generate')) demoCalls++; };
+    page.on('request', recordGeneration);
+    await page.locator('#compac #debug-case').selectOption('compact');
+    await compact('draft').click();
+    await page.waitForFunction(() => document.querySelector('#compac').shadowRoot.getElementById('compact-text')?.value.trim());
+    await page.locator('#compac #compact-log article').nth(2).locator('p').evaluate(p => {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    });
+    await compact('quote').click();
+    check('a highlighted passage can be kept verbatim', (await compact('text').inputValue()).includes('The ferry was late again.'));
+    await compact('approve').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#compac').shadowRoot.getElementById('compact-approve').disabled);
+    await shot('debug-compact');
+    await compact('approve').click();
+    await compact('saved').locator('option[value="0"]').waitFor({ state: 'attached' });
+    await page.locator('#compac #debug-case').selectOption('orbit');
+    await compact('draft').click();
+    await page.waitForFunction(() => document.querySelector('#compac').shadowRoot.getElementById('compact-text')?.value.includes('Mira'));
+    check('the orbit draft uses its own story offline', !demoCalls && !(await compact('text').inputValue()).includes('Tomas'));
+    await compact('discard').click();
+    await page.locator('#compac #debug-case').selectOption('custom');
+    const notes = 'Ada left at 09:40.\nRin hid the map.';
+    await page.locator('#compac #custom-transcript').fill('Ada: I left the harbour at 09:40, before the ferry crossed the bay. A flock of geese followed the ship.\nRin: I hid the map inside the old grandfather clock, where Ada would never think to look for it.');
+    await page.locator('#compac #custom-draft').fill(notes);
+    await page.locator('#compac #custom-start').click();
+    await compact('draft').click();
+    await page.waitForFunction(() => document.querySelector('#compac').shadowRoot.getElementById('compact-text')?.value.trim());
+    check('custom practice uses the supplied notes offline', !demoCalls && await compact('text').inputValue() === notes && (await text('#compact-log')).includes('09:40'));
+    await compact('discard').click();
+    page.off('request', recordGeneration);
+    check('demo drafts offline without changing the real chat', !demoCalls && JSON.stringify(await chatText()) === JSON.stringify(demoChat));
     await page.locator('#compac #debug-case').selectOption('live');
     await page.waitForFunction((n) => document.querySelector('#compac').shadowRoot.getElementById('title').textContent.startsWith(n), name);
-    check('back to your own chat', await row('Tomas').count() === 0);
+    check('back to your own chat', await row('Tomas').count() === 0 && await compact('text').isHidden() && JSON.stringify(await chatText()) === JSON.stringify(demoChat));
     await page.locator('#compac #theme').selectOption('st'); await shot('live-st-theme');
     await page.setViewportSize({ width: 390, height: 844 }); await shot('live-phone');
     check('no sideways scroll on a phone', await page.evaluate(() => { const d = document.querySelector('#compac').shadowRoot.querySelector('dialog'); return d.scrollWidth <= innerWidth && d.getBoundingClientRect().width <= innerWidth; }));
@@ -140,6 +218,61 @@ try {
     await openCompac();
     check('normal copy shows your chat and no debug bar', (await text('#title')).startsWith(name) && await page.locator('#compac #debug-case').count() === 0 && (await page.locator('#compac_open').textContent()).trim() === 'compac');
     check('theme choice is remembered', await page.locator('#compac #theme').inputValue() === 'st');
+    await page.locator('#compac #cancel').click();
+
+    await connectFakeAi();
+    const baseline = await send('Before compaction.');
+    check('baseline reaches the provider with both old and recent scenes', baseline.includes('Scene 0.') && baseline.includes('Scene 89.'));
+    const source = await chatText();
+    const approved = 'Marta remembers the lost GREEN-FERRY-1902.';
+    await openCompac();
+    await compact('open').click();
+    await compact('count').fill('10');
+    await compact('count').blur();
+    const draftId = ai.requests.length + 1;
+    await compact('draft').click();
+    await page.waitForFunction((i) => document.querySelector('#compac').shadowRoot.getElementById('compact-text')?.value.includes(`Fake reply ${i}.`), draftId);
+    const draft = lastPrompt();
+    check('only the selected originals go into the draft request', draft.includes('Scene 0.') && draft.includes('Scene 7.') && !draft.includes('Scene 10.') && !draft.includes('Scene 89.') && !draft.includes('Where is Marta?'));
+    await compact('text').fill(approved);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('compact-phone');
+    check('editor fits a phone', await page.evaluate(() => {
+        const el = document.querySelector('#compac').shadowRoot.getElementById('home');
+        return el.scrollWidth <= el.clientWidth;
+    }));
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await shot('compact-edit');
+    await compact('approve').click();
+    await compact('saved').locator('option[value="0"]').waitFor({ state: 'attached' });
+    await compact('back').click();
+    await page.locator('#compac #names [data-jump=memory]').click();
+    check('Story memory shows the edited version', (await text('.code')).includes(approved));
+    await page.locator('#compac #cancel').click();
+    check('approval sends no reply and leaves every original intact', ai.requests.length === draftId && JSON.stringify(await chatText()) === JSON.stringify(source));
+    // Reload the entire page to prove the approval survives a new extension instance.
+    await sleep(2500);
+    await start();
+    await page.evaluate(() => SillyTavern.getContext().selectCharacterById(0));
+    await page.waitForFunction(() => SillyTavern.getContext().chat.length > 90);
+    await connectFakeAi();
+    const prompt = await send('After compaction.');
+    check('provider gets the approved memory exactly once after reload', prompt.split(approved).length === 2 && !prompt.includes(`Fake reply ${draftId}.`));
+    check('provider gets recent chat instead of a duplicate of the compacted scene', !prompt.includes('Scene 0.') && !prompt.includes('Scene 7.') && prompt.includes('Scene 10.') && prompt.includes('Scene 89.') && prompt.includes('After compaction.'));
+    check('the original chat survives compaction and generation', JSON.stringify((await chatText()).slice(0, source.length)) === JSON.stringify(source));
+    await page.evaluate(() => { SillyTavern.getContext().chat.find((m) => m.mes.startsWith('Scene 0.')).mes = 'The ferry never sank.'; });
+    const changed = await send('After editing an original.');
+    check('changing a source restores the originals and drops stale memory', changed.includes('The ferry never sank.') && changed.includes('Scene 7.') && !changed.includes(approved));
+    await openCompac();
+    await compact('open').click();
+    check('paused summary retains its wording for repair', await compact('text').inputValue() === approved && await compact('approve').innerText() === 'Reapprove');
+    await compact('text').fill('The ferry stayed afloat.');
+    await compact('approve').click();
+    await page.waitForFunction(() => document.querySelector('#compac').shadowRoot.getElementById('compact-saved').value === 'new');
+    await compact('back').click();
+    await page.locator('#compac #cancel').click();
+    const repaired = await send('After confirming the change.');
+    check('only the reapproved version returns', repaired.includes('The ferry stayed afloat.') && !repaired.includes(approved) && !repaired.includes('Scene 7.'));
     check('no errors from compac', !errors.length, errors.join(' | '));
 
     dispatch('-Remove');
@@ -153,6 +286,6 @@ try {
     check('test finished', false, `${error.message.slice(0, 700)} ${errors.join(' | ')}`);
     await shot('failed');
 } finally {
-    await browser.close(); st.kill();
+    await browser.close(); st.kill(); ai.close();
 }
 process.exit(failed ? 1 : 0);

@@ -1,4 +1,4 @@
-// Usage: node run.mjs <model> <repeats> <empty work folder>
+// Usage: node debug/dev/spikes/02-fact-format/run.mjs <model> <repeats> <empty work folder>
 // Asks the questions blind through the Claude CLI: no tools, no project files, no saved session.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';

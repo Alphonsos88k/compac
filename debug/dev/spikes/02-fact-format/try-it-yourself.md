@@ -1,6 +1,6 @@
 # Try the fact format on your own model
 
-Paste each quiz into a new, empty chat with your usual model, without a preset or character. Compare with the answers at the bottom. Made by `print-quiz.mjs`.
+Paste each quiz into a new, empty chat with your usual model, without a preset or character. Compare with the answers at the bottom. Made by `node debug/dev/spikes/02-fact-format/print-quiz.mjs`.
 
 ## Quiz 1
 

@@ -1,4 +1,4 @@
-// Usage: node run.mjs <SillyTavern folder> <work folder> <playwright-core folder> [st port] [ai port]
+// Usage: node debug/dev/spikes/01-hold-prompt/run.mjs <SillyTavern folder> <work folder> <playwright-core folder> [st port] [ai port]
 // Runs a throwaway SillyTavern profile against a fake AI and checks what really reaches the AI.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';

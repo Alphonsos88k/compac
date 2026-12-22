@@ -10,6 +10,7 @@ CLAUDE.md
 *.pat
 
 # Generated
+debug/dev/.runs/
 node_modules/
 dist/
 *.log
