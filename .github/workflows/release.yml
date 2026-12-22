@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  release:
+    name: Semantic Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+      # The ZIP is built by .releaserc.json after the version bump, so it carries the new version.
+      - name: Release
+        run: >
+          npx --yes
+          -p semantic-release@24
+          -p @semantic-release/changelog@6
+          -p @semantic-release/git@10
+          -p @semantic-release/exec@6
+          -p @semantic-release/github@10
+          semantic-release
+        env:
+          # KEY_PAT is needed once a ruleset on main requires pull requests. Falls back to the built-in token.
+          GITHUB_TOKEN: ${{ secrets.KEY_PAT || secrets.GITHUB_TOKEN }}

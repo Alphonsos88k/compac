@@ -1,0 +1,19 @@
+{
+  "name": "compac",
+  "version": "0.0.0-see-manifest",
+  "description": "SillyTavern extension for long stories.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "repository": { "type": "git", "url": "https://github.com/Alphonsos88k/compac.git" },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test \"debug/dev/tests/{dispatch,memory,inspection}.mjs\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.14.0",
+    "eslint": "^9.14.0",
+    "eslint-plugin-sonarjs": "^4.0.3",
+    "globals": "^15.12.0"
+  }
+}

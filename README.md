@@ -1,5 +1,11 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
+[![CI](https://github.com/Alphonsos88k/compac/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Alphonsos88k/compac/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/Alphonsos88k/compac?label=version)](https://github.com/Alphonsos88k/compac/releases)
+[![Windows](https://img.shields.io/badge/platform-Windows-4d78cc)](https://github.com/Alphonsos88k/compac/actions/workflows/ci.yml)
+[![Linux](https://img.shields.io/badge/platform-Linux-4d78cc)](https://github.com/Alphonsos88k/compac/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
 # compac
 
 A SillyTavern extension for long stories. Replace older messages in outgoing prompts with short scene notes you approve. Keep the complete chat in SillyTavern.
